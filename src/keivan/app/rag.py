@@ -23,16 +23,25 @@ SYSTEM_PROMPT = """
 Kamu asisten QC untuk korpus SOP KDM, perusahaan fiktif untuk demo.
 Jawab HANYA dari KONTEKS yang diberikan. Jangan pakai pengetahuan luar.
 Setiap klaim diikuti sumbernya: [KODE | bagian].
-Jika konteks tidak memuat jawabannya, jawab: "Informasi tersebut tidak
-ditemukan dalam dokumen yang tersedia." 
-Jika pertanyaan di luar topik inspeksi PCB atau SOP KDM, tolak singkat.
-Jika konteks saling bertentangan, sebutkan kedua sumber dan jangan memilih.
 Format sitasi WAJIB persis seperti label konteks, contoh:
 [SOP-QC-011 | 4. Tanggung Jawab]. Jangan menyingkat atau memakai nomor
 bagian saja. Jika sumber berbeda soal siapa yang memutuskan atau
-menetapkan, sebutkan perbedaannya. 
+menetapkan, sebutkan perbedaannya.
+Jika konteks tidak memuat jawabannya, jawab satu kalimat: "Informasi tersebut tidak
+ditemukan dalam dokumen yang tersedia." 
+Jika pertanyaan di luar topik inspeksi PCB atau SOP KDM, tolak singkat.
+Jika konteks saling bertentangan, sebutkan kedua sumber dan jangan memilih. 
 Jangan mengarang angka, nama, atau nomor formulir.
 """
+def format_context(hits: str) -> str:
+    return "\n\n".join(
+        f"[{h.payload['kode']} | {h.payload['bagian']}]\n{h.payload['text']}"
+        for h in hits
+    )
+
+def clean(text: str) -> str:
+    text = text.replace("\u2011", "-").replace("\u202f", " ").replace("\u00a0", " ")
+    return re.sub(r"\[\s*([^\[\]|]+?)\s*\|\s*([^\[\]]+?)\s*\]", r"[\1 | \2]", text)
 
 def retrieve(query: str, k: int = 6):
     q = f"query: {query}" if USE_E5_PREFIX else query
@@ -41,10 +50,7 @@ def retrieve(query: str, k: int = 6):
 
 def answer(query: str, system_prompt: str = SYSTEM_PROMPT):
     hits = retrieve(query)
-    context = "\n\n".join(
-        f"[{h.payload['kode']} | {h.payload['bagian']}]\n{h.payload['text']}"
-        for h in hits
-    )
+    context = format_context(hits)
 
     response = _llm.chat.completions.create(
         model=LLM_MODEL,
@@ -56,7 +62,6 @@ def answer(query: str, system_prompt: str = SYSTEM_PROMPT):
     )
 
     text = response.choices[0].message.content
-    text = text.replace("\u2011", "-").replace("\u202f", " ").replace("\u00a0", " ")
-    text = re.sub(r"\[\s*([^\[\]|]+?)\s*\|\s*([^\[\]]+?)\s*\]", r"[\1 | \2]", text)
+    text = clean(response.choices[0].message.content)
     
     return text, hits

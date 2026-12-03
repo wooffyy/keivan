@@ -1,0 +1,86 @@
+import asyncio, json, sys
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from keivan.app.rag import retrieve, format_context, _llm, LLM_MODEL, SYSTEM_PROMPT
+
+ROUTER_PROMPT = SYSTEM_PROMPT + """
+Kamu punya tool: search_docs (isi SOP dan prosedur), get_recent_inspections,
+count_defects_by_type, get_board_result (data inspeksi).
+Pilih tool sesuai pertanyaan, boleh lebih dari satu. "KONTEKS" di aturan di
+atas berarti hasil tool. Untuk data inspeksi, sebut nama tool sebagai sumber,
+contoh (data: count_defects_by_type).
+Pertanyaan di luar topik: tolak singkat tanpa memanggil tool.
+Jika tool data inspeksi mengembalikan pesan tidak ditemukan, sampaikan
+pesan itu apa adanya (contoh: "Papan B-9999 tidak ditemukan di data
+inspeksi."), bukan kalimat tentang dokumen.
+"""
+
+SEARCH_TOOL = {"type": "function", "function": {
+    "name": "search_docs",
+    "description": "Cari isi SOP/prosedur QC PCB KDM (tanggung jawab, prosedur, ambang, jadwal).",
+    "parameters": {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"]
+    }
+}}
+
+SERVER = StdioServerParameters(command=sys.executable, args=["-m", "keivan.mcp_server.server"])
+
+def _docs(query: str) -> str:
+    return format_context(retrieve(query))
+
+async def ask(query: str, session, tools: list):
+    msg = [{'role': "system", 'content': ROUTER_PROMPT},
+                {'role': "user", 'content': query}]
+    used = []
+
+    for _ in range(4):
+        chat = _llm.chat.completions.create(model=LLM_MODEL, temperature=0, messages=msg, tools=tools).choices[0].message
+        if not chat.tool_calls:
+            return chat.content, used
+
+        msg.append({"role": "assistant", "content": chat.content or "",
+                     "tool_calls": [
+                        {
+                            "id": c.id, 
+                            "type": "function",
+                            "function": 
+                            {
+                                "name": c.function.name,
+                                "arguments": c.function.arguments
+                            }
+                        } for c in chat.tool_calls
+                    ]})
+        
+        for c in chat.tool_calls:
+            args = json.loads(c.function.arguments or "{}")
+            used.append(c.function.name)
+            if c.function.name == "search_docs":
+                out = _docs(args["query"])
+            else:
+                res = await session.call_tool(c.function.name, args)
+                out = res.content[0].text if res.content else ""
+            msg.append({'role': 'tool', 'tool_call_id': c.id, 'content': out})
+
+    return "Batas langkah tercapai.", used
+
+async def run(questions: list[str]):
+    async with stdio_client(SERVER) as (r, w):
+        async with ClientSession(r, w) as client_session:
+            await client_session.initialize()
+            tools = [SEARCH_TOOL] + [{"type": "function", "function": {
+                "name": tool.name, "description": tool.description,
+                "parameters": tool.input_schema}} for tool in (await client_session.list_tools()).tools]
+
+            for q in questions:
+                text, used = await ask(q, client_session, tools)
+                print(f"\n=== {q}\n[tool: {used}]\n{text}")
+                await asyncio.sleep(10)
+
+if __name__ == "__main__":
+    asyncio.run(run([
+        #"Berapa temuan short dalam 3 hari terakhir, dan apa tindakannya?",
+        "Bagaimana hasil inspeksi papan B-9999?",
+        #"Berikan resep nasi goreng.",
+    ]))
