@@ -10,7 +10,9 @@ MODEL_NAME = "intfloat/multilingual-e5-small"
 USE_E5_PREFIX = "e5" in MODEL_NAME.lower()
 
 COLLECTION_NAME = "kdm_sop"
-DOCS_DIR = Path("docs_corpus")
+ROOT_DIR = Path(__file__).resolve().parents[3]
+DOCS_DIR = ROOT_DIR / "docs_corpus"
+DB_PATH = ROOT_DIR / "qdrant_local_db"
 
 def parse_header(raw_text: str) -> tuple[dict, str]:
     match = re.match(r"^---\s*\n(.*?)\n---\s*\n(.*)$", raw_text.strip(), flags=re.DOTALL)
@@ -91,7 +93,7 @@ def ingest_seq(dir: Path = DOCS_DIR):
     model = SentenceTransformer(MODEL_NAME)
     vector_size = model.get_embedding_dimension()
 
-    client = QdrantClient(path="./qdrant_local_db")
+    client = QdrantClient(path=str(DB_PATH))
     if client.collection_exists(COLLECTION_NAME):
         client.delete_collection(COLLECTION_NAME)
 
@@ -127,6 +129,7 @@ def ingest_seq(dir: Path = DOCS_DIR):
 
     print(f"{len(md_files)} files ({len(all_chunks)} chunks) ingestion done in {elapsed:.2f} sec ({cps:.2f} chunks/sec).")
     print("Points count in Qdrant:", client.count(COLLECTION_NAME).count)
+    client.close()
 
 if __name__== "__main__":
     ingest_seq() 
