@@ -27,7 +27,10 @@ class State(rx.State):
             self.processing = True
         try:
             text, used = await asyncio.to_thread(_run, q)
-            srcs = sorted(set(re.findall(r"\[(SOP-[A-Z]+-\d+)\s*\|", text)))
+            norm = text.replace("\u2011", "-").replace("\u2010", "-")
+            sop_srcs = sorted(set(re.findall(r"[\[\(]\s*(SOP-[A-Z]+-\d+)\s*\|", norm)))
+            db_tools = {"get_recent_inspections", "count_defects_by_type", "get_board_result"}
+            srcs = sop_srcs + (["inspeksi.sqlite"] if db_tools & set(used) else [])
             meta = f"Tool: {', '.join(used) or '-'} | Sumber: {', '.join(srcs) or '-'}"
         except Exception as e:
             traceback.print_exc()

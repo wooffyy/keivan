@@ -83,7 +83,7 @@ async def run(questions: list[str]):
     async with stdio_client(SERVER) as (r, w):
         async with ClientSession(r, w) as client_session:
             await client_session.initialize()
-            tools = await _tools(s)
+            tools = await _tools(client_session)
 
             for q in questions:
                 text, used = await ask(q, client_session, tools)
