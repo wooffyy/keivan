@@ -40,7 +40,9 @@ def format_context(hits: str) -> str:
     )
 
 def clean(text: str) -> str:
-    text = text.replace("\u2011", "-").replace("\u202f", " ").replace("\u00a0", " ")
+    text = (text.replace("\u2011", "-").replace("\u2010", "-")
+                .replace("\u202f", " ").replace("\u00a0", " ")
+                .replace("【", "[").replace("】", "]"))
     return re.sub(r"\[\s*([^\[\]|]+?)\s*\|\s*([^\[\]]+?)\s*\]", r"[\1 | \2]", text)
 
 def retrieve(query: str, k: int = 6):

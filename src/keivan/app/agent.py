@@ -1,7 +1,7 @@
 import asyncio, json, sys
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from keivan.app.rag import retrieve, format_context, _llm, LLM_MODEL, SYSTEM_PROMPT
+from keivan.app.rag import clean, retrieve, format_context, _llm, LLM_MODEL, SYSTEM_PROMPT
 
 ROUTER_PROMPT = SYSTEM_PROMPT + """
 Kamu punya tool: search_docs (isi SOP dan prosedur), get_recent_inspections,
@@ -13,6 +13,9 @@ Pertanyaan di luar topik: tolak singkat tanpa memanggil tool.
 Jika tool data inspeksi mengembalikan pesan tidak ditemukan, sampaikan
 pesan itu apa adanya (contoh: "Papan B-9999 tidak ditemukan di data
 inspeksi."), bukan kalimat tentang dokumen.
+Saat menyebut pengecualian atau syarat, pertahankan siapa yang berwenang,
+dokumen acuan (misalnya WI-...), dan kata "dan"/"atau" persis seperti di
+konteks; jangan menggabungkan atau menyederhanakan syarat.
 """
 
 SEARCH_TOOL = {"type": "function", "function": {
@@ -38,7 +41,7 @@ async def ask(query: str, session, tools: list):
     for _ in range(4):
         chat = _llm.chat.completions.create(model=LLM_MODEL, temperature=0, messages=msg, tools=tools).choices[0].message
         if not chat.tool_calls:
-            return chat.content, used
+            return clean(chat.content), used
 
         msg.append({"role": "assistant", "content": chat.content or "",
                      "tool_calls": [
@@ -65,13 +68,22 @@ async def ask(query: str, session, tools: list):
 
     return "Batas langkah tercapai.", used
 
+async def _tools(s):
+    return [SEARCH_TOOL] + [{"type": "function", "function": {
+        "name": t.name, "description": t.description,
+        "parameters": t.input_schema}} for t in (await s.list_tools()).tools]
+
+async def ask_once(query: str):
+    async with stdio_client(SERVER) as (r, w):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            return await ask(query, s, await _tools(s))
+
 async def run(questions: list[str]):
     async with stdio_client(SERVER) as (r, w):
         async with ClientSession(r, w) as client_session:
             await client_session.initialize()
-            tools = [SEARCH_TOOL] + [{"type": "function", "function": {
-                "name": tool.name, "description": tool.description,
-                "parameters": tool.input_schema}} for tool in (await client_session.list_tools()).tools]
+            tools = await _tools(s)
 
             for q in questions:
                 text, used = await ask(q, client_session, tools)
