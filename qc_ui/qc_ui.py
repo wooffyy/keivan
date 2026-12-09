@@ -72,7 +72,7 @@ def bubble(m: dict) -> rx.Component:
         ),
         background=rx.cond(is_user, "#1E1E1E", "transparent"),
         border=rx.cond(is_user, "1px solid #2A2A2A", "none"),
-        padding=rx.cond(is_user, "0.65rem 1.1rem", "0.25rem 0"),
+        padding=rx.cond(is_user, "0.1rem 1.1rem", "0.25rem 0"),
         border_radius=rx.cond(is_user, "18px", "0px"),
         width=rx.cond(is_user, "auto", "100%"),
         max_width=rx.cond(is_user, "72%", "100%"),
@@ -83,7 +83,7 @@ def header() -> rx.Component:
     return rx.hstack(
         rx.image(
             src="/logo.svg",
-            height="64px",
+            height="96px",
             width="auto",
             border_radius="4px",
             object_fit="cover",
