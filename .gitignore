@@ -1,3 +1,7 @@
+.web
+.states
+assets/external/
+*.py[cod]
 # Python-generated files
 __pycache__/
 *.py[oc]
@@ -9,7 +13,7 @@ wheels/
 # Virtual environments
 .venv
 
-# Secrets 
+# Secrets
 .env
 .env.*
 !.env.example
