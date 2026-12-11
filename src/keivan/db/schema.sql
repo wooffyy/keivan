@@ -3,7 +3,8 @@ CREATE TABLE IF NOT EXISTS inspeksi (
     lot_id       TEXT NOT NULL,              -- LOT-YYMMDD-NN
     lini         TEXT NOT NULL,
     waktu        TEXT NOT NULL,              -- ISO 8601
-    jumlah_cacat INTEGER NOT NULL DEFAULT 0
+    jumlah_cacat INTEGER NOT NULL DEFAULT 0,
+    image_file   TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS cacat (
