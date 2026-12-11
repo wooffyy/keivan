@@ -33,30 +33,39 @@ SERVER = StdioServerParameters(command=sys.executable, args=["-m", "keivan.mcp_s
 def _docs(query: str) -> str:
     return format_context(retrieve(query))
 
-async def ask(query: str, session, tools: list):
-    msg = [{'role': "system", 'content': ROUTER_PROMPT},
-                {'role': "user", 'content': query}]
-    used = []
+async def ask(query: str, session, tools: list, history: list[dict] | None = None):
+    msgs = [{"role": "system", "content": ROUTER_PROMPT}]
+    if history:
+        msgs.extend(
+            {"role": m["role"], "content": m["content"]}
+            for m in history[-6:]
+            if m.get("role") in {"user", "assistant"} and m.get("content")
+        )
+    msgs.append({"role": "user", "content": query})
+    used: list[str] = []
+    images: list[str] = []
 
     for _ in range(4):
-        chat = _llm.chat.completions.create(model=LLM_MODEL, temperature=0, messages=msg, tools=tools).choices[0].message
-        if not chat.tool_calls:
-            return clean(chat.content), used
-
-        msg.append({"role": "assistant", "content": chat.content or "",
-                     "tool_calls": [
-                        {
-                            "id": c.id, 
-                            "type": "function",
-                            "function": 
-                            {
-                                "name": c.function.name,
-                                "arguments": c.function.arguments
-                            }
-                        } for c in chat.tool_calls
-                    ]})
-        
-        for c in chat.tool_calls:
+        m = _llm.chat.completions.create(
+            model=LLM_MODEL, temperature=0, messages=msgs, tools=tools
+        ).choices[0].message
+        if not m.tool_calls:
+            return clean(m.content), used, images
+        msgs.append(
+            {
+                "role": "assistant",
+                "content": m.content or "",
+                "tool_calls": [
+                    {
+                        "id": c.id,
+                        "type": "function",
+                        "function": {"name": c.function.name, "arguments": c.function.arguments},
+                    }
+                    for c in m.tool_calls
+                ],
+            }
+        )
+        for c in m.tool_calls:
             args = json.loads(c.function.arguments or "{}")
             used.append(c.function.name)
             if c.function.name == "search_docs":
@@ -64,20 +73,27 @@ async def ask(query: str, session, tools: list):
             else:
                 res = await session.call_tool(c.function.name, args)
                 out = res.content[0].text if res.content else ""
-            msg.append({'role': 'tool', 'tool_call_id': c.id, 'content': out})
+                if c.function.name == "get_board_result" and out:
+                    try:
+                        parsed = json.loads(out)
+                        img_file = (parsed.get("inspeksi") or {}).get("image_file", "")
+                        if img_file and img_file not in images:
+                            images.append(img_file)
+                    except json.JSONDecodeError:
+                        pass
+            msgs.append({"role": "tool", "tool_call_id": c.id, "content": out})
+    return "Batas langkah tercapai.", used, images
 
-    return "Batas langkah tercapai.", used
+async def ask_once(query: str, history: list[dict] | None = None):
+    async with stdio_client(SERVER) as (r, w):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            return await ask(query, s, await _tools(s), history=history)
 
 async def _tools(s):
     return [SEARCH_TOOL] + [{"type": "function", "function": {
         "name": t.name, "description": t.description,
         "parameters": t.input_schema}} for t in (await s.list_tools()).tools]
-
-async def ask_once(query: str):
-    async with stdio_client(SERVER) as (r, w):
-        async with ClientSession(r, w) as s:
-            await s.initialize()
-            return await ask(query, s, await _tools(s))
 
 async def run(questions: list[str]):
     async with stdio_client(SERVER) as (r, w):
