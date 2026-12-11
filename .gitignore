@@ -23,6 +23,8 @@ datasets/
 runs/
 *.pt
 *.onnx
+inspections/
+uploaded_files/
 
 # Local DB & Vector
 *.db
