@@ -56,7 +56,6 @@ def _input_bar() -> rx.Component:
                     size="3",  
                     radius="full",
                     flex="1",
-                    padding_x="1.5rem",
                     background="#181818",
                     border="1px solid #2E2E2E",
                     color="#F2F2F2",
@@ -64,6 +63,12 @@ def _input_bar() -> rx.Component:
                         "height": "48px",
                         "min_height": "12px",
                         "--text-field-height": "64px",  # Override variabel CSS bawaan Radix
+                    },
+                    **{
+                        "& input": {
+                            "padding_left": "1.15rem",
+                            "padding_right": "1.15rem",
+                        }
                     },
                     _focus={"border_color": "#555555", "outline": "none"},
                 ),
